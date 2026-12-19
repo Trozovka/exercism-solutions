@@ -1,26 +1,36 @@
 name: Auto-merge Exercism sync
 
-# Merges only the pull requests opened by the Exercism syncer bot from an
-# exercism-sync/ branch of this repository, then deletes that branch.
+# Every 30 minutes (or by hand): merges the open pull requests opened by the
+# Exercism syncer bot from an exercism-sync/ branch of this repository, then
+# deletes each branch. Every other pull request is left alone.
 on:
-  pull_request_target:
-    types: [opened, reopened, synchronize]
+  schedule:
+    - cron: "*/30 * * * *"
   workflow_dispatch:
 
 permissions:
   contents: write
   pull-requests: write
 
+concurrency:
+  group: auto-merge-exercism-sync
+  cancel-in-progress: false
+
 jobs:
   merge:
-    if: >-
-      github.event.pull_request.user.login == 'exercism-solutions-syncer[bot]' &&
-      startsWith(github.event.pull_request.head.ref, 'exercism-sync/') &&
-      github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     steps:
-      - name: Merge and delete the branch
+      - name: Merge the syncer's pull requests
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          PR: ${{ github.event.pull_request.number }}
-        run: gh pr merge "$PR" --repo "$GITHUB_REPOSITORY" --merge --delete-branch
+        run: |
+          gh pr list --repo "$GITHUB_REPOSITORY" --state open --limit 100 \
+            --json number,author,headRefName,headRepositoryOwner,isCrossRepository \
+            --jq '.[] | select(.author.login == "app/exercism-solutions-syncer" or .author.login == "exercism-solutions-syncer[bot]")
+                     | select(.headRefName | startswith("exercism-sync/"))
+                     | select(.isCrossRepository | not)
+                     | .number' |
+          sort -n |
+          while read -r pr; do
+            gh pr merge "$pr" --repo "$GITHUB_REPOSITORY" --merge --delete-branch || echo "Could not merge #$pr"
+          done
