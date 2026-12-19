@@ -1,0 +1,25 @@
+name: Auto-merge Exercism sync
+
+# Merges only the pull requests opened by the Exercism syncer bot from an
+# exercism-sync/ branch of this repository, then deletes that branch.
+on:
+  pull_request_target:
+    types: [opened, reopened, synchronize]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  merge:
+    if: >-
+      github.event.pull_request.user.login == 'exercism-solutions-syncer[bot]' &&
+      startsWith(github.event.pull_request.head.ref, 'exercism-sync/') &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - name: Merge and delete the branch
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR: ${{ github.event.pull_request.number }}
+        run: gh pr merge "$PR" --repo "$GITHUB_REPOSITORY" --merge --delete-branch
